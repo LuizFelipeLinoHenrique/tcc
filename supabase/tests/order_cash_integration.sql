@@ -18,18 +18,19 @@ begin
     raise exception 'São necessários dois usuários existentes para validar RLS';
   end if;
   insert into public.clientes(nome) values ('TESTE TRANSACIONAL - cliente') returning id into client_id;
-  insert into public.produtos(nome,preco,quantidade_pronta_entrega) values ('TESTE TRANSACIONAL - A',12,20) returning id into product_a;
+  insert into public.produtos(nome,descricao,preco,quantidade_pronta_entrega)
+    values ('TESTE TRANSACIONAL - A','Preço com centavos',12.35,20) returning id into product_a;
   insert into public.produtos(nome,preco,quantidade_pronta_entrega) values ('TESTE TRANSACIONAL - B',25,20) returning id into product_b;
   single_id := public.save_order_items(client_id,jsonb_build_array(jsonb_build_object('id_produto',product_a,'qtde',3)),
     p_due_date := date '2026-11-20', p_request_id := gen_random_uuid());
   select * into strict cash from public.cash_flow_entries where order_id = single_id;
-  assert cash.amount_cents = 3600 and cash.status = 'pending' and cash.type = 'income';
+  assert cash.amount_cents = 3705 and cash.status = 'pending' and cash.type = 'income';
   assert cash.category = 'Vendas' and cash.due_date = date '2026-11-20' and cash.paid_date is null;
   assert cash.user_id = auth.uid() and cash.description like '%' || single_id::text;
 
   cart := jsonb_build_array(jsonb_build_object('id_produto',product_a,'qtde',2),jsonb_build_object('id_produto',product_b,'qtde',4));
   multi_id := public.save_order_items(client_id,cart,p_due_date := date '2026-12-10',p_request_id := request_key);
-  assert (select amount_cents = 12400 from public.cash_flow_entries where order_id = multi_id);
+  assert (select amount_cents = 12470 from public.cash_flow_entries where order_id = multi_id);
   assert (select count(*) = 2 from public.pedido_itens where id_pedido = multi_id);
   retry_id := public.save_order_items(client_id,cart,p_due_date := date '2026-12-10',p_request_id := request_key);
   assert retry_id = multi_id;
@@ -61,16 +62,17 @@ begin
   exception when raise_exception then denied := true; end;
   assert denied, 'Chave repetida com payload diferente deve falhar';
 
-  update public.produtos set preco = 999 where id = product_a;
-  assert (select unit_price_cents = 1200 from public.pedido_itens where id_pedido = single_id);
-  assert (select amount_cents = 3600 from public.cash_flow_entries where order_id = single_id);
+  update public.produtos set preco = 999.99 where id = product_a;
+  assert (select preco = 999.99 from public.produtos where id = product_a);
+  assert (select unit_price_cents = 1235 from public.pedido_itens where id_pedido = single_id);
+  assert (select amount_cents = 3705 from public.cash_flow_entries where order_id = single_id);
   -- Entrega não é recebimento.
   update public.pedidos set status = 'E' where id = single_id;
   assert (select status = 'pending' from public.cash_flow_entries where order_id = single_id);
   update public.cash_flow_entries set status = 'paid', paid_date = (now() at time zone 'America/Sao_Paulo')::date
     where order_id = single_id;
   update public.pedidos set status = 'C' where id = single_id;
-  assert (select status = 'paid' and amount_cents = 3600 from public.cash_flow_entries where order_id = single_id);
+  assert (select status = 'paid' and amount_cents = 3705 from public.cash_flow_entries where order_id = single_id);
   update public.pedidos set status = 'C' where id = multi_id;
   assert (select status = 'cancelled' and paid_date is null from public.cash_flow_entries where order_id = multi_id);
   -- Repetir uma requisição antiga não reabre o pedido cancelado.

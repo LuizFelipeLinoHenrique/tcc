@@ -15,6 +15,7 @@ import { RegistrationLayout, registrationStyles } from "@/src/components/Registr
 import { pagesStyles } from "@/src/components/ScreensLayout";
 import useResponsive from "@/src/hooks/useResponsive";
 import { supabase } from "@/src/lib/supabase";
+import { parseProductPrice } from "@/src/lib/productPrice";
 import { parseReadyStock, readyStockError, readyStockLabel } from "@/src/lib/productStock";
 
 export default function AddMaterial() {
@@ -30,9 +31,7 @@ export default function AddMaterial() {
     const [loading, setLoading] = useState(false);
 
     function handlePrecoChange(valor: string) {
-        // Permite números, vírgula e ponto
-        const formatado = valor.replace(/[^0-9.,]/g, "");
-        setPreco(formatado);
+        setPreco(valor);
         setErro(null);
         setMensagemSucesso(null);
     }
@@ -51,9 +50,9 @@ export default function AddMaterial() {
             return;
         }
 
-        const precoNumerico = Number(preco.trim().replace(",", "."));
-        if (isNaN(precoNumerico) || precoNumerico <= 0) {
-            setErro("Informe um preço unitário válido maior que zero.");
+        const precoNumerico = parseProductPrice(preco);
+        if (precoNumerico === null || precoNumerico === 0) {
+            setErro("Informe um preço maior que zero, de até R$ 9.999.999.999,99, com até duas casas decimais.");
             return;
         }
 
@@ -65,51 +64,16 @@ export default function AddMaterial() {
 
         setLoading(true);
 
-        // Tentativa 1: Coluna "descrição" e "preco"
-        let { data, error } = await supabase
+        const { data, error } = await supabase
             .from("produtos")
             .insert({
                 nome: nome.trim(),
-                "descrição": descricao.trim(),
+                descricao: descricao.trim(),
                 preco: precoNumerico,
                 quantidade_pronta_entrega: quantidadeProntaEntrega,
             })
             .select()
             .single();
-
-        // Tentativa 2: Coluna "descricao" sem acento
-        if (error) {
-            const retry = await supabase
-                .from("produtos")
-                .insert({
-                    nome: nome.trim(),
-                    descricao: descricao.trim(),
-                    preco: precoNumerico,
-                    quantidade_pronta_entrega: quantidadeProntaEntrega,
-                })
-                .select()
-                .single();
-
-            data = retry.data;
-            error = retry.error;
-        }
-
-        // Tentativa 3: Coluna "preço" com cedilha
-        if (error) {
-            const retry = await supabase
-                .from("produtos")
-                .insert({
-                    nome: nome.trim(),
-                    descricao: descricao.trim(),
-                    "preço": precoNumerico,
-                    quantidade_pronta_entrega: quantidadeProntaEntrega,
-                })
-                .select()
-                .single();
-
-            data = retry.data;
-            error = retry.error;
-        }
 
         setLoading(false);
 

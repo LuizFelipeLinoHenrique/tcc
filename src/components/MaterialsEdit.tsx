@@ -1,6 +1,7 @@
 import { Colors } from "@/src/theme/colors";
 import { materialValues, recordError, updateRecord } from "@/src/lib/tableActions";
 import { supabase } from "@/src/lib/supabase";
+import { parseProductPrice } from "@/src/lib/productPrice";
 import { parseReadyStock, readyStockError, readyStockLabel } from "@/src/lib/productStock";
 import { useEffect, useState } from "react";
 import {
@@ -79,9 +80,9 @@ export function EditMaterialCard({
             return;
         }
 
-        const precoNumero = Number(preco.trim().replace(",", "."));
-        if (!Number.isFinite(precoNumero) || precoNumero < 0) {
-            setError("Informe um preço válido.");
+        const precoNumero = parseProductPrice(preco);
+        if (precoNumero === null) {
+            setError("Informe um preço de até R$ 9.999.999.999,99, com até duas casas decimais.");
             return;
         }
 
